@@ -18,6 +18,7 @@ import (
 	"github.com/charmbracelet/crush/internal/hooks"
 	"github.com/charmbracelet/crush/internal/oauth"
 	"github.com/charmbracelet/crush/internal/oauth/copilot"
+	"github.com/charmbracelet/crush/internal/shell"
 	"github.com/invopop/jsonschema"
 )
 
@@ -322,12 +323,13 @@ type LSPConfig struct {
 type TUIOptions struct {
 	CompactMode bool        `json:"compact_mode,omitempty" jsonschema:"description=Enable compact mode for the TUI interface,default=false"`
 	DiffMode    string      `json:"diff_mode,omitempty" jsonschema:"description=Diff mode for the TUI interface,enum=unified,enum=split"`
-	ActiveTheme string      `json:"active_theme,omitempty" jsonschema:"description=Name of the currently active theme,default=charmtone-panther,example=charmtone-panther,example=gruvbox-dark,example=keanu"`
+	ActiveTheme string      `json:"active_theme,omitempty" jsonschema:"description=Name of the currently active theme,default=charmtone-panther,example=charmtone-panther,example=gruvbox-dark,example=rose-pine,example=keanu,example=kitt"`
 	Completions Completions `json:"completions,omitzero" jsonschema:"description=Completions UI options"`
 	Transparent *bool       `json:"transparent,omitempty" jsonschema:"description=Enable transparent background for the TUI interface,default=false"`
 	Scrollbar   string      `json:"scrollbar,omitempty" jsonschema:"description=Chat scrollbar visibility,enum=default,enum=always,enum=never,default=default"`
 	Mouse       *bool       `json:"mouse,omitempty" jsonschema:"description=Enable terminal mouse capture for selection\\, clicks\\, and scrolling in the TUI. Disable to let the terminal emulator or tmux handle text selection and copy/paste,default=true"`
-	ExitBanner        ExitBanner  `json:"exit_banner,omitempty" jsonschema:"description=Exit banner style after quitting Crush,enum=default,enum=compact,enum=none,default=default"`
+	NerdFonts   *bool       `json:"nerd_fonts,omitempty" jsonschema:"description=Override Nerd Font glyph detection for the TUI: true forces glyphs on\\, false forces them off\\, and unset keeps automatic detection"`
+	ExitBanner  ExitBanner  `json:"exit_banner,omitempty" jsonschema:"description=Exit banner style after quitting Crush,enum=default,enum=compact,enum=none,default=default"`
 	WorkingColorFrom  string      `json:"working_color_from,omitempty" jsonschema:"description=Working indicator gradient start color (hex),example=#00bfff"`
 	WorkingColorTo    string      `json:"working_color_to,omitempty" jsonschema:"description=Working indicator gradient end color (hex),example=#00ffff"`
 }
@@ -484,8 +486,45 @@ type Options struct {
 	// Crush dialog (loopback pinentry) instead of handing the terminal
 	// over to an external pinentry program. No GPG or git configuration
 	// is modified: the redirect only applies to processes Crush spawns.
-	PinentryIntegrated   *bool `json:"pinentry_integrated,omitempty" jsonschema:"description=Render GPG passphrase prompts as a native Crush dialog instead of an external pinentry program. Works with file-based keys and security keys and never modifies GPG or git configuration.,default=true"`
-	PinentryCacheTimeout *int  `json:"pinentry_cache_timeout,omitempty" jsonschema:"description=Seconds Crush keeps an entered GPG passphrase in memory so repeated signing operations do not re-prompt. 0 (the default) disables it; gpg-agent's own cache applies regardless.,default=0,example=300"`
+	PinentryIntegrated   *bool                `json:"pinentry_integrated,omitempty" jsonschema:"description=Render GPG passphrase prompts as a native Crush dialog instead of an external pinentry program. Works with file-based keys and security keys and never modifies GPG or git configuration.,default=true"`
+	PinentryCacheTimeout *int                 `json:"pinentry_cache_timeout,omitempty" jsonschema:"description=Seconds Crush keeps an entered GPG passphrase in memory so repeated signing operations do not re-prompt. 0 (the default) disables it; gpg-agent's own cache applies regardless.,default=0,example=300"`
+	Prompts              PromptPaths          `json:"prompts,omitempty" jsonschema:"description=Files that replace Crush's built-in prompts\\, keyed by prompt name. A replacement is used verbatim\\, so anything the built-in template injected (skills\\, context files\\, LSP status) is lost unless the replacement asks for it too."`
+	Experimental         *ExperimentalOptions `json:"experimental,omitempty" jsonschema:"description=Experimental features. They are unfinished and may change or be removed in any release."`
+	Coreutils            CoreutilsMode        `json:"coreutils,omitempty" jsonschema:"description=How core utilities run in Crush shells.,enum=turtle,enum=system,enum=auto,enum=off,default=auto"`
+}
+
+// CoreutilsMode is the shell package's coreutils mode, aliased so configs
+// can hold it directly.
+type CoreutilsMode = shell.CoreutilsMode
+
+// Coreutils mode values.
+const (
+	CoreutilsTurtle = shell.CoreutilsTurtle
+	CoreutilsSystem = shell.CoreutilsSystem
+	CoreutilsAuto   = shell.CoreutilsAuto
+	CoreutilsOff    = shell.CoreutilsOff
+)
+
+// DefaultCoreutils is the coreutils mode used when the configuration does
+// not specify one.
+const DefaultCoreutils = CoreutilsAuto
+
+// GetCoreutils returns the configured coreutils mode, or DefaultCoreutils
+// when it is not set. Callers pass the result to the shell surfaces.
+func (o *Options) GetCoreutils() CoreutilsMode {
+	if o == nil || o.Coreutils == "" {
+		return DefaultCoreutils
+	}
+	return o.Coreutils
+}
+
+// ExperimentalOptions holds unfinished features. Each mirrors an environment
+// variable, which wins over the config value when set.
+type ExperimentalOptions struct {
+	ClientServer       *bool `json:"client_server,omitempty" jsonschema:"description=Run the agent in a background server that the TUI attaches to. Overridden by CRUSH_CLIENT_SERVER.,default=false"`
+	ServerReadyTimeout *int  `json:"server_ready_timeout,omitempty" jsonschema:"description=Seconds a client waits for the server to become ready. Overridden by CRUSH_SERVER_READY_TIMEOUT.,example=30"`
+	ServerIdleTimeout  *int  `json:"server_idle_timeout,omitempty" jsonschema:"description=Seconds the server stays alive after its last workspace closes. 0 shuts it down at once. Overridden by CRUSH_SERVER_IDLE_TIMEOUT.,default=60"`
+	ServerDetachGrace  *int  `json:"server_detach_grace,omitempty" jsonschema:"description=Seconds a workspace survives after a client's connection drops. 0 tears it down at once. Overridden by CRUSH_SERVER_DETACH_GRACE.,default=10"`
 }
 
 // DefaultMaxBackgroundJobs is how many background shell jobs may run at once
@@ -499,6 +538,13 @@ func (o *Options) GetMaxBackgroundJobs() int {
 	}
 	return *o.MaxBackgroundJobs
 }
+
+// PromptPaths maps a built-in prompt name to a file that replaces it.
+type PromptPaths map[string]string
+
+// PromptNames are the built-in prompts that options.prompts can replace. The
+// agent package owns the templates themselves and asserts it covers this list.
+var PromptNames = []string{"coder", "task", "plan", "summary", "title", "initialize"}
 
 // DefaultRequestTimeout bounds each LLM API request when the user has not
 // configured a timeout. Slow or unreachable providers fail after it instead

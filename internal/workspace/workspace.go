@@ -115,8 +115,12 @@ type LSPEvent struct {
 	DiagnosticCount int
 }
 
-// AgentModel holds the model information exposed to the UI.
+// AgentModel holds the active agent and its model, as exposed to the UI.
 type AgentModel struct {
+	// Agent names the active agent (config.AgentCoder or config.AgentPlan),
+	// which every client of a server workspace shares. Empty when unknown,
+	// as with a server too old to report it.
+	Agent      string
 	CatwalkCfg catwalk.Model
 	ModelCfg   config.SelectedModel
 }
@@ -202,11 +206,13 @@ type Workspace interface {
 
 	// Questions
 	//
-	// QuestionAnswer resolves the pending question with responses.
-	QuestionAnswer(responses []question.Answer) bool
+	// QuestionAnswer submits responses to the pending question batch
+	// with the given ID.
+	QuestionAnswer(batchID string, responses []question.Answer) bool
 
-	// QuestionCancel cancels the pending question.
-	QuestionCancel() bool
+	// QuestionCancel cancels the pending question batch with the
+	// given ID.
+	QuestionCancel(batchID string) bool
 
 	// Pinentry
 	//
