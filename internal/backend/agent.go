@@ -240,6 +240,21 @@ func (b *Backend) UpdateAgent(ctx context.Context, workspaceID string) error {
 	return coord.UpdateModels(ctx)
 }
 
+// SetSessionModel pins a session to a model selection, applying from its
+// next turn. The default other sessions run on is untouched.
+func (b *Backend) SetSessionModel(ctx context.Context, workspaceID, sessionID string, model config.SelectedModel) error {
+	ws, err := b.GetWorkspace(workspaceID)
+	if err != nil {
+		return err
+	}
+
+	coord := ws.Coordinator()
+	if coord == nil {
+		return errors.New("agent configuration is missing")
+	}
+	return coord.SetSessionModel(ctx, sessionID, model)
+}
+
 // SetMainAgent switches the workspace's active agent (coder or plan). It
 // is rejected while the agent is running so a switch can never strand a
 // run's queued prompts on the previous agent — the same protection the
@@ -304,6 +319,19 @@ func (b *Backend) QueuedPrompts(workspaceID, sessionID string) (int, error) {
 	}
 
 	return coord.QueuedPrompts(sessionID), nil
+}
+
+// RunningBackgroundJobs returns the number of background shells the agent
+// has running for the session's tree.
+func (b *Backend) RunningBackgroundJobs(ctx context.Context, workspaceID, sessionID string) (int, error) {
+	ws, err := b.GetWorkspace(workspaceID)
+	if err != nil {
+		return 0, err
+	}
+	if ws.App == nil {
+		return 0, nil
+	}
+	return ws.RunningBackgroundJobs(ctx, sessionID), nil
 }
 
 // ClearQueue clears the prompt queue for the session.
